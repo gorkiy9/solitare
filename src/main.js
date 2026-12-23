@@ -7,21 +7,26 @@ import { breakBlock, breakBlocks, moveBlocks, sendBlock, sendRibbon } from './bl
 import { stack } from './stacking.js'
 import { HOVER, OPEN, REST } from './corner.js'
 import { Scene } from './scene.js'
+import { FAN_DOWN, FAN_UP, GAP_X, ROW_GAP, cardWidth, measureStage } from './phone.js'
+import { courtName, drawFace } from './faces.js'
 import { loadSounds, play as sound, unlock } from './sound.js'
 
-const STEP_X = 1.13
+// Distances between the cards, in card widths. Phones have their own, see phone.js.
+const DESKTOP = { stepX: 1.13, columnsZ: H + 0.24, fanUp: 0.36, fanDown: 0.16 }
+const phoneSpacing = (width) =>
+  ({ stepX: 1 + GAP_X / cardWidth(width), columnsZ: H + ROW_GAP, fanUp: FAN_UP, fanDown: FAN_DOWN })
+let space = DESKTOP
 const TOP_Z = 0
-const COLUMNS_Z = H + 0.24
-const FAN_UP = 0.36
-const FAN_DOWN = 0.16
 const HOLD = 0.62
 const STREWN = 'x' // piles of one, thrown about after a win
 
 const canvasEl = document.getElementById('table')
 const restartEl = document.getElementById('restart')
 const messageEl = document.getElementById('message')
-const colX = (i) => (i - 3) * STEP_X
+const themeEl = document.querySelector('meta[name=theme-color]')
+const colX = (i) => (i - 3) * space.stepX
 
+let stage = measureStage()
 const scene = new Scene(canvasEl)
 const game = new Game(shuffledDeck())
 const resumed = loadGame(game) // a reload continues the same game
@@ -40,10 +45,6 @@ let pressedAt = null // where it took hold
 let pulled = false // and whether it has moved since
 
 // ---------- where everything lies ----------
-scene.stockMark.position.x = colX(0)
-scene.foundationMarks.forEach((m, i) => (m.position.x = colX(3 + i)))
-scene.columnMarks.forEach((m, i) => { m.position.x = colX(i); m.position.z = COLUMNS_Z })
-
 function layout() {
   const homes = []
   game.stock.forEach((id, i) => (homes[id] = { pile: 's', x: colX(0), z: TOP_Z, layer: i }))
@@ -51,12 +52,12 @@ function layout() {
   game.foundations.forEach((f, k) =>
     f.forEach((id, i) => (homes[id] = { pile: 'f' + k, x: colX(3 + k), z: TOP_Z, layer: i })))
   game.tableau.forEach((t, k) => {
-    const gaps = t.map((id, i) => (i === 0 ? 0 : game.faceUp.has(t[i - 1]) ? FAN_UP : FAN_DOWN))
+    const gaps = t.map((id, i) => (i === 0 ? 0 : game.faceUp.has(t[i - 1]) ? space.fanUp : space.fanDown))
     // columns above the folded corner stop short of it
     const floor = scene.corner.floor(colX(k) + W / 2 + 0.06)
-    const room = Math.min(maxFan, Math.max(1.8, floor - 0.1 - H / 2 - COLUMNS_Z))
+    const room = Math.min(maxFan, Math.max(1.8, floor - 0.1 - H / 2 - space.columnsZ))
     const squeeze = Math.min(1, room / (gaps.reduce((a, b) => a + b, 0) || 1))
-    let z = COLUMNS_Z
+    let z = space.columnsZ
     t.forEach((id, i) => {
       z += gaps[i] * squeeze
       homes[id] = { pile: 't' + k, x: colX(k), z, layer: i }
@@ -207,7 +208,8 @@ const hit = new THREE.Vector3()
 const pointer = new THREE.Vector2()
 
 function aim(e) {
-  pointer.set((e.clientX / innerWidth) * 2 - 1, 1 - (e.clientY / innerHeight) * 2)
+  // on a phone the canvas begins above the window, see phone.js
+  pointer.set((e.clientX / stage.width) * 2 - 1, 1 - ((e.clientY + scrollY) / stage.height) * 2)
   ray.setFromCamera(pointer, scene.camera)
 }
 function atHeight(y) {
@@ -289,7 +291,7 @@ const THROW_TIME = 1.5
 
 /** 52 places spread evenly but untidily over everything visible, clear of the folded corner. */
 function strewn() {
-  const a = onTable(0, 0), b = onTable(innerWidth, innerHeight)
+  const a = onTable(0, stage.top * 0.5), b = onTable(stage.width, stage.bottom)
   const width = b.x - a.x, depth = b.z - a.z
   const reach = Math.hypot(W, H) / 2
   let spots = []
@@ -473,9 +475,9 @@ function dropTarget() {
   consider(game.stock, colX(0), TOP_Z)
   game.foundations.forEach((f, i) => consider(f, colX(3 + i), TOP_Z))
   game.tableau.forEach((t, i) => {
-    const end = t.length ? cards[t.at(-1)].home.z : COLUMNS_Z
+    const end = t.length ? cards[t.at(-1)].home.z : space.columnsZ
     // anywhere along the column counts
-    consider(t, colX(i), Math.max(COLUMNS_Z, Math.min(end + FAN_UP, lead.v.z)))
+    consider(t, colX(i), Math.max(space.columnsZ, Math.min(end + space.fanUp, lead.v.z)))
   })
   return best
 }
@@ -524,40 +526,76 @@ function onCorner(reach = 0) {
   return !!atHeight(0) && scene.corner.contains(hit.x, hit.z, reach)
 }
 
-/** The point of the table seen at a point of the window. */
+/** The point of the table seen at a point of the canvas. */
 function onTable(px, py) {
-  ray.setFromCamera(new THREE.Vector2((px / innerWidth) * 2 - 1, 1 - (py / innerHeight) * 2), scene.camera)
+  ray.setFromCamera(new THREE.Vector2((px / stage.width) * 2 - 1, 1 - (py / stage.height) * 2), scene.camera)
   return atHeight(0).clone()
 }
 
 function placeButton() {
-  const corner = onTable(innerWidth, innerHeight)
-  scene.corner.place(corner.x, corner.z, corner.x - onTable(innerWidth - restartEl.offsetWidth, innerHeight).x, scene.camera.position)
+  const corner = onTable(stage.width, stage.bottom)
+  scene.corner.place(corner.x, corner.z, corner.x - onTable(stage.width - restartEl.offsetWidth, stage.bottom).x, scene.camera.position)
+  scene.corner.setHem(stage.phone)
 }
 
 function resize() {
-  scene.resize(innerWidth, innerHeight)
-  const x = colX(6) + W / 2
-  const bounds = (fan) => ({ x0: -x, x1: x, z0: TOP_Z - H / 2, z1: COLUMNS_Z + H / 2 + fan })
-  // tall screens have room for longer columns; use it without shrinking the cards
-  const base = scene.fit(innerWidth, innerHeight, bounds(3.2))
-  maxFan = 3.2
-  for (const fan of [6, 5.2, 4.4, 3.8])
-    if (scene.fit(innerWidth, innerHeight, bounds(fan)) < base * 1.015) { maxFan = fan; break }
-  if (maxFan === 3.2) scene.fit(innerWidth, innerHeight, bounds(3.2))
+  const wasPhone = stage.phone
+  stage = measureStage()
+  document.documentElement.classList.toggle('phone', stage.phone)
+  document.documentElement.style.setProperty('--stage', `${stage.height}px`)
+  // older Safari and Android colour the status bar themselves; it should continue the cloth
+  themeEl.content = stage.phone ? '#065e32' : '#0b4a2c'
+  pin()
+  space = stage.phone ? phoneSpacing(stage.width) : DESKTOP
+  scene.arrange(colX, space.columnsZ)
+  scene.resize(stage.width, stage.height, stage.phone ? sharpest : 2)
+  if (stage.phone) {
+    scene.fitPhone(stage)
+    maxFan = Infinity // only the hem and the corner limit a column
+  } else fitDesktop()
   placeButton()
+  if (cards.length && stage.phone !== wasPhone) dress().catch(console.error)
   if (cards.length && !timers.length) sync()
   dirty = true
 }
+
+/** The page never scrolls by itself: it stays where the canvas reaches under both bars. */
+function pin() {
+  if (scrollY !== stage.above) scrollTo(0, stage.above)
+}
+
+function fitDesktop() {
+  const x = colX(6) + W / 2
+  const bounds = (fan) => ({ x0: -x, x1: x, z0: TOP_Z - H / 2, z1: space.columnsZ + H / 2 + fan })
+  // tall screens have room for longer columns; use it without shrinking the cards
+  const base = scene.fit(stage.width, stage.height, bounds(3.2))
+  maxFan = 3.2
+  for (const fan of [6, 5.2, 4.4, 3.8])
+    if (scene.fit(stage.width, stage.height, bounds(fan)) < base * 1.015) { maxFan = fan; break }
+  if (maxFan === 3.2) scene.fit(stage.width, stage.height, bounds(3.2))
+}
+history.scrollRestoration = 'manual'
 addEventListener('resize', resize)
+addEventListener('scroll', pin)
+addEventListener('pageshow', pin)
 
 // ---------- frame ----------
 let previous = 0
+let sharpest = 3 // small phone cards need every pixel, as long as the phone keeps up
+let pace = 0, streak = 0
+function keepUp(gap, drawn) {
+  if (!stage.phone || sharpest < 3 || !drawn || gap > 200) return (streak = 0)
+  pace = streak ? pace + (gap - pace) * 0.06 : 12
+  if (++streak < 45 || pace < 22) return
+  sharpest = 2
+  scene.resize(stage.width, stage.height, sharpest)
+  dirty = true
+}
 function frame(now) {
   requestAnimationFrame(frame)
-  const dt = Math.min(0.034, (now - previous) / 1000)
+  const gap = now - previous
   previous = now
-  update(dt)
+  keepUp(gap, update(Math.min(0.034, gap / 1000)))
 }
 
 function update(dt) {
@@ -569,15 +607,29 @@ function update(dt) {
   }
   if (scene.corner.step(dt, reduced.matches)) dirty = true
   const active = cards.filter((c) => c.awake)
-  if (!active.length && !dirty) return
+  if (!active.length && !dirty) return false
   for (const c of active) if (!c.led || c.wait > 0) c.step(dt)
   moveBlocks(dt)
   if (drag) holdFrame(dt)
   for (const c of active) c.rise = c.shape()
   stack(cards, dt)
   for (const c of active) c.place()
+  trim()
   scene.render()
   dirty = false
+  return true
+}
+
+/** Cards deep in a squared pile are drawn as edges only; on the desktop slivers of them show. */
+function trim() {
+  const covered = new Map()
+  if (stage.phone)
+    for (const c of cards)
+      if (!c.awake && !c.spot.pile.startsWith('t')) {
+        const top = covered.get(c.spot.pile) ?? []
+        covered.set(c.spot.pile, [...top, c.spot.layer].sort((a, b) => b - a).slice(0, 2))
+      }
+  for (const c of cards) c.trim(c.spot.layer < (covered.get(c.spot.pile)?.[1] ?? 0))
 }
 
 // ---------- start ----------
@@ -589,7 +641,41 @@ async function load(name) {
     img.onerror = () => fail(new Error(`card image missing: ${name}`))
     img.src = `${import.meta.env.BASE_URL}cards/${name}.webp`
   })
-  return scene.cardTexture(img)
+  return img
+}
+
+// the two looks of the deck; only the one in use is loaded
+const decks = {}
+const deckFor = (phone) => (decks[phone] ??= (phone ? phoneDeck() : desktopDeck()).catch((err) => {
+  delete decks[phone]
+  throw err
+}))
+
+async function desktopDeck() {
+  const names = Array.from({ length: 52 }, (_, id) => courtName(id) ?? `${SUITS[suitOf(id)]}_${rankOf(id)}`)
+  const [back, ...faces] = await Promise.all(['back', ...names].map(async (n) => scene.cardTexture(await load(n))))
+  return { back, faces }
+}
+
+async function phoneDeck() {
+  // a little finer than the screen, so a card lying askew stays crisp
+  const width = Math.round(cardWidth(stage.width) * Math.min(devicePixelRatio, 3) * 1.25)
+  const ids = Array.from({ length: 52 }, (_, id) => id)
+  const [paper, ...arts] = await Promise.all(['back', ...ids.map(courtName)].map((n) => n && load(n)))
+  const back = Object.assign(document.createElement('canvas'), { width, height: Math.round(width * H) })
+  const g = back.getContext('2d')
+  g.imageSmoothingQuality = 'high'
+  g.drawImage(paper, 0, 0, back.width, back.height)
+  return { back: scene.phoneTexture(back), faces: ids.map((id) => scene.phoneTexture(drawFace(id, width, arts[id]))) }
+}
+
+/** Put the right faces on the cards, also after the phone is turned. */
+async function dress() {
+  const { phone } = stage
+  const { back, faces } = await deckFor(phone)
+  if (phone !== stage.phone) return
+  for (const c of cards) c.dress(faces[c.id], back, phone)
+  dirty = true
 }
 
 async function start() {
@@ -597,12 +683,10 @@ async function start() {
   loadSounds(`${import.meta.env.BASE_URL}sounds/`).catch(console.warn)
   resize()
   scene.render()
-  const names = Array.from({ length: 52 }, (_, id) => {
-    const r = rankOf(id)
-    return `${SUITS[suitOf(id)]}_${{ 11: 'jack', 12: 'queen', 13: 'king' }[r] ?? r}`
-  })
-  const [back, ...faces] = await Promise.all(['back', ...names].map(load))
-  cards = faces.map((f, id) => new Card(id, f, back))
+  const { phone } = stage
+  const { back, faces } = await deckFor(phone)
+  cards = faces.map((f, id) => new Card(id, f, back, phone))
+  if (phone !== stage.phone) dress().catch(console.error) // turned while loading
   for (const c of cards) c.mesh.traverse((part) => {
     for (const m of [part.material ?? []].flat()) Object.assign(m, { clippingPlanes: [scene.corner.cardCut], clipShadows: true })
   })

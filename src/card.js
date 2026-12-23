@@ -1,10 +1,12 @@
 import * as THREE from 'three'
+import { isPhone } from './phone.js'
 
 export const W = 1
 export const H = 1.4286
 export const THICK = 0.0075
 export const GAP = 0.0092 // height each card adds to a pile
-const R = 0.055
+export const RADIUS = isPhone() ? 0.076 : 0.055
+const R = RADIUS
 const CORNER_START = 0.42
 const DIAGONAL = Math.hypot(W, H)
 
@@ -90,16 +92,28 @@ const stock = (map) => {
   m.onBeforeCompile = sheen
   return m
 }
+/** Under the warm lamp the paper turns yellowish; phones cancel that to match the mock-up. */
+const TINT = { true: new THREE.Color(0.93, 1, 1.13), false: new THREE.Color(0xf4f2ee) }
 const edgeMaterial = new THREE.MeshStandardMaterial({ color: 0xcdbfa6, roughness: 0.8, side: THREE.DoubleSide })
 
 // ---------- springs ----------
 const KEYS = ['x', 'y', 'z', 'yaw', 'tx', 'tz', 'phi', 'a', 'b', 'c', 'k0', 'k1', 'k2', 'k3']
 const BEND = KEYS.slice(7)
+const FORM = KEYS.slice(3) // what the shape of the sheet depends on; the rest only moves it
+// parts of the mesh: a card at rest shows one side, one deep in a pile only its edge
+const PARTS = {
+  all: [[0, 0], [1, 1], [2, 2]],
+  face: [[0, 0], [2, 2]],
+  back: [[1, 1], [2, 2]],
+  edge: [[2, 2]],
+}
+for (const k in PARTS) PARTS[k] = PARTS[k].map(([part, materialIndex]) =>
+  ({ start: faceCount * part, count: part === 2 ? M * 6 : faceCount, materialIndex }))
 const ARC = 0.085 // how much rising or sinking bends a card
 const ARC_MAX = 0.3
 
 export class Card {
-  constructor(id, face, back) {
+  constructor(id, face, back, phone) {
     this.id = id
     this.v = Object.fromEntries(KEYS.map((k) => [k, 0])) // value
     this.s = Object.fromEntries(KEYS.map((k) => [k, 0])) // speed
@@ -132,13 +146,21 @@ export class Card {
     g.setAttribute('normal', this.nor)
     g.setAttribute('uv', uvAttr)
     g.setIndex(indexAttr)
-    g.addGroup(0, faceCount, 0)
-    g.addGroup(faceCount, faceCount, 1)
-    g.addGroup(faceCount * 2, M * 6, 2)
+    g.groups = PARTS.all
+    this.formed = null // the shape now in the buffers, see shape()
+    this.low = 0
     this.materials = [stock(face), stock(back)]
+    this.dress(face, back, phone)
     this.mesh = new THREE.Mesh(g, [...this.materials, edgeMaterial])
     this.mesh.castShadow = this.mesh.receiveShadow = true
     this.mesh.frustumCulled = false
+  }
+
+  dress(face, back, phone) {
+    this.materials.forEach((m, i) => {
+      m.map = i ? back : face
+      m.color.copy(TINT[phone])
+    })
   }
 
   /** Where it belongs right now: until its turn comes, still the old place. */
@@ -322,6 +344,23 @@ export class Card {
 
   /** Bend the sheet; returns how far it must rise so nothing sinks below what's under it. */
   shape() {
+    if (!this.isFormed()) this.form()
+    return this.sink()
+  }
+
+  /** Most frames only move a card; then its mesh can stay as it is. */
+  isFormed() {
+    const { v, formed } = this
+    let same = !!formed && formed.off === this.packOff && formed.mid === this.packMid
+    if (same) for (const k of FORM) if (Math.abs(v[k] - formed[k]) > 1e-5) { same = false; break }
+    if (!same) {
+      this.formed = { off: this.packOff, mid: this.packMid }
+      for (const k of FORM) this.formed[k] = v[k]
+    }
+    return same
+  }
+
+  form() {
     const { v } = this
     const cf = Math.cos(v.phi), sf = Math.sin(v.phi)
     const cy = Math.cos(v.yaw), sy = Math.sin(v.yaw)
@@ -371,14 +410,26 @@ export class Card {
       }
     }
     this.pos.needsUpdate = this.nor.needsUpdate = true
+    this.low = min
+  }
 
+  /** How far the sheet as it is now would sink below what it lies on. */
+  sink() {
+    const { v } = this
     if (this.led && !this.wait) return 0
     let floor = THICK / 2 + 0.002
     if (this.mode !== 'held') {
       if (Math.hypot(v.x - this.t.x, v.z - this.t.z) < 0.5) floor = this.restY
       else if (Math.hypot(v.x - this.launch.x, v.z - this.launch.z) < 0.8) floor = this.launch.y
     }
-    return Math.max(0, floor - (v.y + min))
+    return Math.max(0, floor - (v.y + this.low))
+  }
+
+  /** Leave out what can't be seen. */
+  trim(buried) {
+    this.mesh.geometry.groups = this.awake ? PARTS.all : buried ? PARTS.edge : this.v.phi < 1 ? PARTS.face : PARTS.back
+    // the cards above it already cast the pile's shadow; soft shadows draw receivers too
+    this.mesh.castShadow = this.mesh.receiveShadow = this.awake || !buried
   }
 
   place() {

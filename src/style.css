@@ -22,6 +22,13 @@ html, body {
   outline: none;
 }
 
+/* On a phone the cloth goes up under the status bar and the wood down under the
+   address bar. Safari shows them there only as part of a scrolled page, so the
+   canvas is taller than the window; src/phone.js measures it. */
+.phone, .phone body { height: var(--stage); overflow: visible; background: #065e32; }
+.phone #table { position: absolute; inset: 0 0 auto; height: var(--stage); }
+.phone #restart { bottom: calc(24px + env(safe-area-inset-bottom, 0px)); }
+
 /* The button is the raised corner of the cloth, drawn in 3D (src/corner.js).
    This gives it its size and the keyboard focus ring; the canvas takes the
    presses, so a card held over the corner is never blocked. */

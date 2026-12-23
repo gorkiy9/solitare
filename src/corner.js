@@ -19,6 +19,7 @@ const STIFFNESS = 210, DAMPING = 23 // settles with one small overshoot, as clot
 const ROWS = 72, COLS = 28
 const RINGS = 8, SOFT = 0.13 // the shadow around the flap: steps and width of its fade
 const WOOD = { w: 3, h: 1.5, px: 600 }
+const TABLE = { w: 4, up: 2.1, down: 1.3, px: 400 } // the wood on a phone, measured from the corner
 const PRINT = { w: 1.5, h: 0.75, px: 800 } // measured from the tip of the cloth
 
 /** How far the cloth is bent over at a given fold. */
@@ -88,14 +89,14 @@ function drawWords(g, w) {
   words((...at) => g.fillText(...at))
 }
 
-function drawWood(g, w, h) {
+/** Boards at `angle` to the sheet, so that on the table they always run straight across. */
+function drawWood(g, w, h, angle) {
   const rnd = dice(17)
   g.fillStyle = '#6d4022'
   g.fillRect(0, 0, w, h)
-  // boards run straight across the window, so on this turned sheet they go at 45°
   g.save()
   g.translate(w / 2, h / 2)
-  g.rotate(Math.PI / 4)
+  g.rotate(angle)
   const reach = w * 0.8
   const bend = (x, y) => Math.sin(x / 210 + y / 260) * 13 + Math.sin(x / 83 + y / 90) * 3
   const line = (y, x0, x1) => {
@@ -117,6 +118,16 @@ function drawWood(g, w, h) {
   g.restore()
 }
 
+function drawRollShade(g, w, h) {
+  const fade = g.createLinearGradient(0, 0, 0, h)
+  for (const [t, a] of [[0, 0.85], [0.4, 0.7], [0.6, 0.3], [0.8, 0.09], [1, 0]]) fade.addColorStop(t, `rgba(14,5,0,${a})`)
+  g.fillStyle = fade
+  g.fillRect(0, 0, w, h)
+}
+
+const woodMaterial = (print) =>
+  new THREE.MeshStandardMaterial({ map: print, roughness: 0.75, envMapIntensity: 0.4, emissive: 0xffe2c0, emissiveMap: print, emissiveIntensity: 0.2 })
+
 export class Corner {
   constructor(felt, anisotropy) {
     this.felt = felt
@@ -124,16 +135,19 @@ export class Corner {
     this.group.rotation.y = Math.PI / 4
     // the flat cloth ends where the fold begins
     this.cut = new THREE.Plane(new THREE.Vector3(-1, 0, -1).normalize(), 1e3)
-    felt.clippingPlanes = [this.cut]
+    // on a phone it also ends in a straight hem above the address bar
+    this.hem = new THREE.Plane(new THREE.Vector3(0, 0, -1), 1e3)
+    felt.clippingPlanes = [this.cut, this.hem]
+    this.anisotropy = anisotropy
     // cards lying on the peeled cloth disappear inside the fold with it
     this.cardCut = new THREE.Plane(this.cut.normal.clone(), 1e3)
 
-    const print = texture(WOOD.w * WOOD.px, WOOD.h * WOOD.px, drawWood)
+    const print = texture(WOOD.w * WOOD.px, WOOD.h * WOOD.px, (g, w, h) => drawWood(g, w, h, Math.PI / 4))
     print.anisotropy = anisotropy
     // the lamp barely reaches the corner, so the wood glows a little
-    const wood = new THREE.Mesh(
+    const wood = this.wood = new THREE.Mesh(
       new THREE.PlaneGeometry(WOOD.w, WOOD.h).rotateX(-Math.PI / 2).translate(0, -0.012, -WOOD.h / 2),
-      new THREE.MeshStandardMaterial({ map: print, roughness: 0.75, envMapIntensity: 0.4, emissive: 0xffe2c0, emissiveMap: print, emissiveIntensity: 0.2 }),
+      woodMaterial(print),
     )
     wood.receiveShadow = true
     // the wood goes on past the window, for the moment a card is dragged there
@@ -146,12 +160,7 @@ export class Corner {
       return mesh
     }
     // under the roll the wood goes dark
-    this.woodShade = shade(texture(8, 256, (g, w, h) => {
-      const fade = g.createLinearGradient(0, 0, 0, h)
-      for (const [t, a] of [[0, 0.85], [0.4, 0.7], [0.6, 0.3], [0.8, 0.09], [1, 0]]) fade.addColorStop(t, `rgba(14,5,0,${a})`)
-      g.fillStyle = fade
-      g.fillRect(0, 0, w, h)
-    }), new THREE.PlaneGeometry(3.4, R * 2.5).rotateX(-Math.PI / 2).translate(0, -0.008, R * 1.25), 1)
+    this.woodShade = shade(texture(8, 256, drawRollShade), new THREE.PlaneGeometry(3.4, R * 2.5).rotateX(-Math.PI / 2).translate(0, -0.008, R * 1.25), 1)
     // and the flap darkens the cloth right along its edge; the shape follows the flap
     this.feltShade = shade(null, new THREE.BufferGeometry(), 1)
     this.feltShade.material.color.set(0x00140a)
@@ -275,6 +284,8 @@ export class Corner {
     p.needsUpdate = uv.needsUpdate = uv1.needsUpdate = true
     this.cloth.computeVertexNormals()
     this.woodShade.position.z = -T
+    if (this.hemShade) this.hemShade.position.x = 0.12 - T * Math.SQRT2
+    this.woodShade.scale.x = this.table?.visible ? (T + 0.06) / 1.7 : 1 // 1.7 is half its length
     this.shadeFelt(T)
   }
 
@@ -331,6 +342,61 @@ export class Corner {
     this.words.material.emissiveIntensity = 0.05 + 0.5 * this.glow
     this.pose()
     return true
+  }
+
+  /** The table under the hem: one sheet of wood behind the corner and below the cloth. */
+  makeTable() {
+    const { w, up, down, px } = TABLE, h = up + down
+    const print = texture(w * px, h * px, (g, cw, ch) => {
+      g.scale(px / WOOD.px, px / WOOD.px)
+      drawWood(g, (cw * WOOD.px) / px, (ch * WOOD.px) / px, 0)
+    })
+    print.anisotropy = this.anisotropy
+    const board = new THREE.Mesh(
+      new THREE.PlaneGeometry(w, h).rotateX(-Math.PI / 2).translate(-w / 2, -0.012, down - h / 2), woodMaterial(print))
+    board.receiveShadow = true
+    // the cloth lies on the wood: a narrow shadow along the hem, dying away where the fold begins
+    const fade = texture(512, 64, (g, cw, ch) => {
+      const ramp = g.createLinearGradient(0, 0, 0, ch)
+      for (const [t, a] of [[0, 0.8], [0.12, 0.5], [0.4, 0.2], [0.7, 0.06], [1, 0]]) ramp.addColorStop(t, `rgba(14,5,0,${a})`)
+      g.fillStyle = ramp
+      g.fillRect(0, 0, cw, ch)
+      g.globalCompositeOperation = 'destination-in'
+      const end = g.createLinearGradient(cw * 0.93, 0, cw, 0)
+      for (const [t, a] of [[0, 1], [0.25, 0.85], [0.5, 0.5], [0.75, 0.15], [1, 0]]) end.addColorStop(t, `rgba(0,0,0,${a})`)
+      g.fillStyle = end
+      g.fillRect(0, 0, cw, ch)
+    })
+    const shade = this.hemShade = new THREE.Mesh(
+      new THREE.PlaneGeometry(w, 0.12).rotateX(-Math.PI / 2).translate(-w / 2, -0.01, 0.06),
+      new THREE.MeshBasicMaterial({ map: fade, transparent: true, depthWrite: false, toneMapped: false }))
+    shade.renderOrder = 1
+    // above a hem the shadow of the roll ends with the roll
+    this.shortShade = texture(256, 256, (g, cw, ch) => {
+      drawRollShade(g, cw, ch)
+      g.globalCompositeOperation = 'destination-in'
+      const end = g.createLinearGradient(0, 0, cw * 0.2, 0)
+      for (const [t, a] of [[0, 0], [0.25, 0.1], [0.5, 0.45], [0.75, 0.85], [1, 1]]) end.addColorStop(t, `rgba(0,0,0,${a})`)
+      g.fillStyle = end
+      g.fillRect(0, 0, cw, ch)
+    })
+    this.longShade = this.woodShade.material.map
+    this.table = new THREE.Group()
+    this.table.add(board, shade)
+    this.group.parent.add(this.table)
+  }
+
+  /** With a hem the cloth ends at the corner's height and the wood goes on below. */
+  setHem(on) {
+    if (on && !this.table) this.makeTable()
+    if (this.table) this.table.visible = on
+    this.wood.visible = !on
+    if (this.table) this.woodShade.material.map = on ? this.shortShade : this.longShade
+    this.hem.constant = on ? this.group.position.z : 1e3
+    this.pose()
+    if (!on) return
+    this.table.position.copy(this.group.position)
+    this.table.scale.copy(this.group.scale)
   }
 
   /** Puts it into the corner of the window, `size` long per unit and seen from `eye`. */

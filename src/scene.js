@@ -1,6 +1,7 @@
 import * as THREE from 'three'
-import { W, H } from './card.js'
+import { W, H, RADIUS } from './card.js'
 import { Corner } from './corner.js'
+import { TOP, cardWidth } from './phone.js'
 
 const CREAM = '#efe6c4'
 
@@ -140,6 +141,23 @@ export class Scene {
     for (const m of this.columnMarks) m.material.opacity = 0.28
   }
 
+  /** Phone faces are drawn at the size they are shown: sharper and far lighter than scaled pictures. */
+  phoneTexture(c) {
+    const g = c.getContext('2d'), w = c.width, h = c.height
+    g.setTransform(1, 0, 0, 1, 0, 0)
+    g.strokeStyle = 'rgba(110,88,60,.5)'
+    g.lineWidth = w * 0.012
+    g.beginPath()
+    g.roundRect(0, 0, w, h, w * RADIUS)
+    g.stroke()
+    const t = new THREE.CanvasTexture(c)
+    t.colorSpace = THREE.SRGBColorSpace
+    t.generateMipmaps = false
+    t.minFilter = THREE.LinearFilter
+    this.renderer.initTexture(t)
+    return t
+  }
+
   cardTexture(image) {
     const c = canvas(image.width, image.height, (g, w, h) => {
       g.drawImage(image, 0, 0)
@@ -160,6 +178,7 @@ export class Scene {
   /** Pull the camera back until the given table area fits the window. */
   fit(width, height, bounds) {
     const { camera } = this
+    this.key.shadow.blurSamples = 25
     camera.aspect = width / height
     camera.updateProjectionMatrix()
     const dir = new THREE.Vector3(0, 1, 0)
@@ -197,8 +216,29 @@ export class Scene {
     return hi
   }
 
-  resize(width, height) {
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
+  /** On a phone the width decides everything: the cards fill it and hang from the top. */
+  fitPhone({ width, height, top }) {
+    const { camera } = this, unit = cardWidth(width) // pixels per card width
+    camera.aspect = width / height
+    camera.updateProjectionMatrix()
+    const far = height / (2 * unit * Math.tan((camera.fov * Math.PI) / 360))
+    const z = (height / 2 - top - TOP) / unit - H / 2
+    camera.position.set(0, far, z)
+    camera.lookAt(0, 0, z)
+    camera.updateMatrixWorld()
+    this.key.target.position.z = z * 0.8
+    this.key.angle = 0.62 + (1 - camera.aspect) * 0.35
+    this.key.shadow.blurSamples = 11 // looks the same as 25 at this size
+  }
+
+  arrange(colX, columnsZ) {
+    this.stockMark.position.x = colX(0)
+    this.foundationMarks.forEach((m, i) => (m.position.x = colX(3 + i)))
+    this.columnMarks.forEach((m, i) => { m.position.x = colX(i); m.position.z = columnsZ })
+  }
+
+  resize(width, height, sharpest = 2) {
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, sharpest))
     this.renderer.setSize(width, height, false)
   }
 
