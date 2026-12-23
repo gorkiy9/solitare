@@ -23,6 +23,8 @@ const STREWN = 'x' // piles of one, thrown about after a win
 const canvasEl = document.getElementById('table')
 const restartEl = document.getElementById('restart')
 const messageEl = document.getElementById('message')
+const confirmEl = document.getElementById('confirm')
+const dimEl = document.getElementById('dim')
 const themeEl = document.querySelector('meta[name=theme-color]')
 const colX = (i) => (i - 3) * space.stepX
 
@@ -318,6 +320,9 @@ function strewn() {
   return places
 }
 
+// Phones allow sound when the finger lifts, not when it lands.
+for (const lift of ['pointerup', 'touchend']) window.addEventListener(lift, unlock, { capture: true, passive: true })
+
 // ---------- drag ----------
 canvasEl.addEventListener('pointerdown', (e) => {
   unlock()
@@ -420,9 +425,9 @@ function letGoOfCorner(e, cancelled) {
   canvasEl.style.cursor = ''
   // pulled far enough to read the words; bringing it back before letting go cancels
   const enough = !cancelled && pulled && scene.corner.target >= OPEN
+  if (enough) askToRestart()
   scene.corner.letGo(cornerRest())
-  if (enough) restart()
-  else if (!cancelled && !pulled && !reduced.matches) scene.corner.flutter()
+  if (!cancelled && !pulled && !reduced.matches) scene.corner.flutter()
 }
 canvasEl.addEventListener('pointerup', (e) => letGoOfCorner(e, false))
 canvasEl.addEventListener('pointercancel', (e) => letGoOfCorner(e, true))
@@ -513,13 +518,44 @@ canvasEl.addEventListener('contextmenu', (e) => e.preventDefault())
 // ---------- restart button ----------
 // Mouse and touch pull the corner of the cloth itself, so a card held over it wins.
 // The DOM button gives it its size, the keyboard and screen readers: keyboard
-// focus opens the corner to show the words, Enter restarts.
-restartEl.addEventListener('click', restart)
+// focus opens the corner to show the words, Enter asks to restart.
+restartEl.addEventListener('click', () => askToRestart(true))
 for (const type of ['focus', 'blur'])
   restartEl.addEventListener(type, () => { if (pressing === null) scene.corner.target = cornerRest() })
 
+/** A game in progress is not thrown away by accident; a finished one has nothing to lose. */
+function askToRestart(instant = false) {
+  if (!cards.length || confirmEl.open) return
+  if (game.won) return restart()
+  document.documentElement.classList.toggle('instant', instant)
+  document.documentElement.classList.add('asking')
+  setHover(null)
+  confirmEl.show()
+  if (!instant) confirmEl.focus({ preventScroll: true }) // the ring on a button is for the keyboard
+  canvasEl.inert = restartEl.inert = true
+}
+
+function stopAsking() {
+  if (!confirmEl.open) return
+  document.documentElement.classList.remove('asking')
+  canvasEl.inert = restartEl.inert = false
+  confirmEl.close() // the focus goes back to where it was
+  scene.corner.target = cornerRest()
+}
+
+confirmEl.addEventListener('click', (e) => {
+  const answer = e.target.closest('button')?.value
+  if (!answer) return
+  stopAsking()
+  if (answer === 'restart') restart()
+})
+// a press beside the card or Escape means "no"
+dimEl.addEventListener('click', stopAsking)
+window.addEventListener('keydown', (e) => { if (e.key === 'Escape') stopAsking() })
+
+/** The corner stays open, words in view, while the question is on the table. */
 function cornerRest() {
-  return restartEl.matches(':focus-visible') ? OPEN : REST
+  return confirmEl.open || restartEl.matches(':focus-visible') ? OPEN : REST
 }
 
 function onCorner(reach = 0) {

@@ -72,3 +72,80 @@ html, body {
   opacity: 1;
   transition: opacity 400ms ease 300ms;
 }
+
+/* "Start again?" is asked on a playing card. It lies in the page,
+   not in the modal layer: over that Safari fills its bars with a flat colour. */
+#dim {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 22, 11, 0.5);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 180ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.phone #dim { position: absolute; inset: 0 0 auto; height: var(--stage); }
+.asking #dim { opacity: 1; transition-duration: 250ms; pointer-events: auto; touch-action: none; }
+
+#confirm {
+  position: fixed;
+  inset: 0;
+  height: fit-content;
+  outline: none;
+  width: min(348px, 100vw - 32px);
+  max-height: calc(100dvh - 24px);
+  margin: auto;
+  padding: 9px;
+  border: 0;
+  border-radius: 16px;
+  color: #231f20;
+  background: #f1e6cf;
+  box-shadow: 0 0 0 1px rgba(110, 88, 60, 0.5), 0 3px 6px rgba(0, 20, 10, 0.35), 0 22px 48px rgba(0, 20, 10, 0.5);
+  text-align: center;
+  touch-action: manipulation;
+  opacity: 0;
+  transform: scale(0.96);
+  transition: opacity 180ms, transform 180ms, display 180ms allow-discrete;
+  transition-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+}
+#confirm[open] { opacity: 1; transform: none; transition-duration: 250ms; }
+@starting-style { #confirm[open] { opacity: 0; transform: scale(0.96); } }
+.phone #confirm { position: absolute; inset: calc(var(--stage) / 2) 0 auto; translate: 0 -50%; }
+/* the keyboard gets it at once */
+.instant #confirm, .instant #dim { transition: none; }
+
+#confirm .paper {
+  padding: 22px 14px 14px;
+  border: 1px solid rgba(35, 31, 32, 0.35);
+  border-radius: 9px;
+}
+#confirm svg { display: block; width: 105px; margin: 0 auto 14px; fill: #231f20; }
+#confirm .red { fill: #d03a28; }
+#confirm h2 { margin: 0 0 8px; font-size: 26px; line-height: 1.15; }
+#confirm p { margin: 0 0 22px; font-size: 16px; line-height: 1.4; text-wrap: balance; }
+#confirm .answers { display: flex; flex-wrap: wrap; gap: 8px; }
+#confirm button {
+  flex: 1 1 134px;
+  min-height: 48px;
+  padding: 0 4px;
+  border: 1px solid rgba(35, 31, 32, 0.45);
+  border-radius: 8px;
+  color: inherit;
+  background: none;
+  font: bold 15px Georgia, 'Times New Roman', serif;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 140ms cubic-bezier(0.23, 1, 0.32, 1), background-color 140ms ease;
+}
+#confirm button[value='restart'] { border-color: transparent; color: #fff8e6; background: #b93022; }
+#confirm button:active { transform: scale(0.97); }
+#confirm button:focus { outline: none; }
+#confirm button:focus-visible { outline: 2px solid #0f5f39; outline-offset: 2px; }
+@media (hover: hover) and (pointer: fine) {
+  #confirm button[value='stay']:hover { background-color: rgba(35, 31, 32, 0.07); }
+  #confirm button[value='restart']:hover { background-color: #a5281b; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #confirm, #confirm button:active { transform: none; }
+  @starting-style { #confirm[open] { transform: none; } }
+}

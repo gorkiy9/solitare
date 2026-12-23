@@ -12,6 +12,23 @@
     <canvas id="table" aria-label="Пасьянс «Косынка»: игровой стол"></canvas>
     <button id="restart" type="button" aria-label="Начать заново"></button>
     <p id="message" role="status"></p>
+    <div id="dim"></div>
+    <dialog id="confirm" tabindex="-1" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-text">
+      <div class="paper">
+        <svg viewBox="0 0 126 24" aria-hidden="true">
+          <path transform="translate(0)" d="M12 1.5C15 6 22 9.5 22 14.6A4.9 4.9 0 0 1 13.4 17.8L14.2 22.5H9.8L10.6 17.8A4.9 4.9 0 0 1 2 14.6C2 9.5 9 6 12 1.5Z" />
+          <path class="red" transform="translate(34)" d="M12 21.5C9 17 2 13.5 2 8A5.3 5.3 0 0 1 12 5.6A5.3 5.3 0 0 1 22 8C22 13.5 15 17 12 21.5Z" />
+          <path transform="translate(68)" d="M12 1.6A5 5 0 0 1 16.1 9.5A5 5 0 1 1 13.3 17.2L14.2 22.5H9.8L10.7 17.2A5 5 0 1 1 7.9 9.5A5 5 0 0 1 12 1.6Z" />
+          <path class="red" transform="translate(102)" d="M12 1.5C14 5.5 17 9 20 12C17 15 14 18.5 12 22.5C10 18.5 7 15 4 12C7 9 10 5.5 12 1.5Z" />
+        </svg>
+        <h2 id="confirm-title">Начать заново?</h2>
+        <p id="confirm-text">Эта партия пропадёт, карты сдадим ещё раз.</p>
+        <div class="answers">
+          <button type="button" value="stay" autofocus>Играть дальше</button>
+          <button type="button" value="restart">Начать заново</button>
+        </div>
+      </div>
+    </dialog>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

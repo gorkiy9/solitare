@@ -295,16 +295,22 @@ export class Corner {
     const { position: p, color } = this.feltShade.geometry.attributes
     const dx = (this.eye.x - at.x) / scale.x, dz = (this.eye.z - at.z) / scale.x
     const ex = (dx - dz) / Math.SQRT2, ez = (dx + dz) / Math.SQRT2, ey = this.eye.y / scale.x
+    // the lifted part, from the fold to the tip: a small flap throws a small shadow
+    const mid = ROWS * (COLS + 1) + COLS / 2
+    const lift = Math.max(0.001, -T - (ez + (cloth.getZ(mid) - ez) * (ey / (ey - cloth.getY(mid)))))
+    const widest = SOFT * Math.min(1, 0.1 + lift)
     let n = 0
     const spot = (i, j, angle) => {
       const v = i * (COLS + 1) + j, far = ey / (ey - cloth.getY(v))
       const x = ex + (cloth.getX(v) - ex) * far, z = ez + (cloth.getZ(v) - ez) * far
+      // it hugs the whole edge and narrows to nothing where the edge runs into the fold
+      const along = THREE.MathUtils.clamp((-T - z) / lift, 0, 1), width = widest * along * (2 - along)
+      const dark = 0.6 * THREE.MathUtils.smoothstep(-T - z, 0, 0.05)
       for (let k = 0; k <= RINGS; k++, n++) {
-        const t = k / RINGS, out = t * SOFT * 1.25 - SOFT * 0.25 // begins a little under the flap
+        const t = k / RINGS, out = width * (t * 1.25 - 0.25) // begins a little under the flap
         const px = x + Math.sin(angle) * out, pz = z - Math.cos(angle) * out
         p.setXYZ(n, px, 0.004, pz)
-        // it dies away towards the roll, where the cloth itself rises
-        color.setW(n, 0.62 * (1 - t) ** 2 * (1 + 2 * t) * THREE.MathUtils.smoothstep(-T - pz, 0, 0.2))
+        color.setW(n, dark * (1 - t) ** 2 * (1 + 2 * t))
       }
     }
     const side = Math.PI / 4
