@@ -22,10 +22,14 @@ function insets() {
 }
 
 // Safari cuts fixed elements at its bars and paints flat colour behind them, but the
-// page itself shows through when it is scrolled there. So in an iPhone tab the
-// canvas is taller than the window at both ends and the page stays scrolled by `above`.
+// page itself shows through when it is scrolled there. So on an iPhone,
+// in a tab and in a home screen app, the canvas is taller than the window at both
+// ends and the page stays scrolled by `above`.
 const UNDER_TOP = 72, UNDER_BOTTOM = 104
-const underBars = () => CSS.supports('-webkit-touch-callout', 'none') && !navigator.standalone
+// In a home screen app iOS blurs the page under the status bar and some 40px below it;
+// the cards hang clear of that, so only plain cloth is blurred.
+const CLEAR = 32
+const underBars = () => CSS.supports('-webkit-touch-callout', 'none')
 
 /** The canvas and the part of it the player sees; all in CSS pixels. */
 export function measureStage() {
@@ -36,7 +40,7 @@ export function measureStage() {
   return {
     phone, width, above,
     height: above + innerHeight + below,
-    top: above + inset.top,
+    top: above + inset.top + (navigator.standalone ? CLEAR : 0),
     bottom: above + innerHeight - inset.bottom - HEM,
   }
 }

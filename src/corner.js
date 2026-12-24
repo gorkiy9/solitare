@@ -1,15 +1,15 @@
 import * as THREE from 'three'
 
 // The restart button: the near right corner of the cloth is a little raised.
-// Pulled towards the middle of the table it folds over, and "начать заново" is
+// Pulled towards the middle of the table it folds over, and a restart arrow is
 // embroidered on its underside.
 //
 // Local space: the origin is the corner of the window, one unit is the width of
-// the DOM button. x runs along the fold (the way the words read), z points from
+// the DOM button. x runs along the fold (level for the sign), z points from
 // the fold into the corner. `fold` is the distance from the corner to the line
 // where the cloth leaves the table.
 export const REST = 0.56, HOVER = 0.63
-export const OPEN = 1.08 // the words are in full view; let go from here on and the game restarts
+export const OPEN = 1.08 // the sign is in full view; let go from here on and the game restarts
 const FAR = 1.25 // beyond this the cloth resists
 const R = 0.105 // radius of the fold
 const TURN = 3.03 // a bit less than half a turn: the flap stays springy
@@ -17,7 +17,7 @@ const RAISED = 2.45 // at rest the corner still stands up from the table
 const STIFFNESS = 210, DAMPING = 23 // settles with one small overshoot, as cloth does
 
 const ROWS = 72, COLS = 28
-const RINGS = 8, SOFT = 0.13 // the shadow around the flap: steps and width of its fade
+const RINGS = 20, SOFT = 0.56 // the shadow around the flap: steps and width of its fade
 const WOOD = { w: 3, h: 1.5, px: 600 }
 const TABLE = { w: 4, up: 2.1, down: 1.3, px: 400 } // the wood on a phone, measured from the corner
 const PRINT = { w: 1.5, h: 0.75, px: 800 } // measured from the tip of the cloth
@@ -57,20 +57,34 @@ function texture(w, h, draw) {
   return map
 }
 
-/** Satin stitch: letters filled with slanted threads, a little raised above the cloth. */
-function drawWords(g, w) {
-  const { px } = PRINT, rnd = dice(23)
-  g.font = `bold ${0.18 * px}px Georgia, 'Times New Roman', serif`
-  g.textAlign = 'center'
-  g.textBaseline = 'alphabetic'
-  g.lineJoin = 'round'
-  const words = (paint) => {
-    paint('начать', w / 2, 0.515 * px)
-    paint('заново', w / 2, 0.675 * px)
+/** A restart arrow cut like a serif letter: a pointed tail swelling into a broad stroke, every corner sharp. */
+function restartSign(x, y, r) {
+  const START = 0.55, SWEEP = 5, STEPS = 80 // clockwise from the tail to the head, in radians
+  const sign = new Path2D()
+  const at = (angle, radius) => [x + Math.cos(angle) * radius, y + Math.sin(angle) * radius]
+  const side = (i, out) => {
+    const t = i / STEPS
+    sign.lineTo(...at(START + SWEEP * t, r + out * r * 0.17 * Math.sin((t * Math.PI) / 2) ** 0.8))
   }
+  for (let i = 0; i <= STEPS; i++) side(i, 1)
+  const end = START + SWEEP
+  sign.lineTo(...at(end, r * 1.52))
+  sign.lineTo(...at(end + 0.78, r * 1.06))
+  sign.lineTo(...at(end, r * 0.48))
+  for (let i = STEPS; i >= 0; i--) side(i, -1)
+  sign.closePath()
+  return sign
+}
+
+/** Satin stitch: the sign is filled with slanted threads, a little raised above the cloth. */
+function drawSign(g, w) {
+  const { px } = PRINT, rnd = dice(23)
+  const sign = restartSign(w / 2, 0.45 * px, 0.15 * px)
+  g.lineJoin = 'miter'
   g.fillStyle = g.strokeStyle = '#f6e7bd'
   g.lineWidth = 0.007 * px
-  words((...at) => { g.fillText(...at); g.strokeText(...at) })
+  g.fill(sign)
+  g.stroke(sign)
   g.globalCompositeOperation = 'source-atop'
   for (let x = -w; x < w * 2; x += 4.6) {
     g.strokeStyle = `rgba(112,74,24,${0.22 + rnd() * 0.3})`
@@ -86,7 +100,7 @@ function drawWords(g, w) {
   g.shadowBlur = 7
   g.shadowOffsetY = 4
   g.fillStyle = '#3a4a26'
-  words((...at) => g.fillText(...at))
+  g.fill(sign)
 }
 
 /** Boards at `angle` to the sheet, so that on the table they always run straight across. */
@@ -203,18 +217,18 @@ export class Corner {
       this.group.add(mesh)
     }
 
-    const threads = texture(PRINT.w * PRINT.px, PRINT.h * PRINT.px, drawWords)
+    const threads = texture(PRINT.w * PRINT.px, PRINT.h * PRINT.px, drawSign)
     threads.anisotropy = anisotropy
     threads.channel = 1
-    this.words = new THREE.Mesh(this.cloth, new THREE.MeshStandardMaterial({
+    this.sign = new THREE.Mesh(this.cloth, new THREE.MeshStandardMaterial({
       map: threads, transparent: true, depthWrite: false, side: THREE.BackSide, roughness: 0.8, envMapIntensity: 0.4,
       emissive: 0xffe9b8, emissiveMap: threads, emissiveIntensity: 0,
       polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
     }))
-    this.words.frustumCulled = false
-    this.words.receiveShadow = true
-    this.words.renderOrder = 2
-    this.group.add(this.words)
+    this.sign.frustumCulled = false
+    this.sign.receiveShadow = true
+    this.sign.renderOrder = 2
+    this.group.add(this.sign)
 
     this.fold = this.target = REST
     this.speed = this.glow = 0
@@ -287,6 +301,8 @@ export class Corner {
     if (this.hemShade) this.hemShade.position.x = 0.12 - T * Math.SQRT2
     this.woodShade.scale.x = this.table?.visible ? (T + 0.06) / 1.7 : 1 // 1.7 is half its length
     this.shadeFelt(T)
+    // no scrap of the sign peeks out of the closed corner
+    this.sign.material.opacity = THREE.MathUtils.smoothstep(T, HOVER, 0.85)
   }
 
   /** The shadow starts exactly where the eye sees the edge of the raised flap. */
@@ -305,9 +321,9 @@ export class Corner {
       const x = ex + (cloth.getX(v) - ex) * far, z = ez + (cloth.getZ(v) - ez) * far
       // it hugs the whole edge and narrows to nothing where the edge runs into the fold
       const along = THREE.MathUtils.clamp((-T - z) / lift, 0, 1), width = widest * along * (2 - along)
-      const dark = 0.6 * THREE.MathUtils.smoothstep(-T - z, 0, 0.05)
+      const dark = 0.42 * THREE.MathUtils.smoothstep(-T - z, 0, 0.12)
       for (let k = 0; k <= RINGS; k++, n++) {
-        const t = k / RINGS, out = width * (t * 1.25 - 0.25) // begins a little under the flap
+        const t = k / RINGS, out = width * (t - 0.55) // the darker half stays hidden under the flap
         const px = x + Math.sin(angle) * out, pz = z - Math.cos(angle) * out
         p.setXYZ(n, px, 0.004, pz)
         color.setW(n, dark * (1 - t) ** 2 * (1 + 2 * t))
@@ -342,10 +358,10 @@ export class Corner {
         this.speed = 0
       }
     }
-    // the words light up at the moment the pull becomes enough
+    // the sign lights up at the moment the pull becomes enough
     this.glow += (glow - this.glow) * (1 - Math.exp(-dt * 22))
     if (Math.abs(glow - this.glow) < 0.01) this.glow = glow
-    this.words.material.emissiveIntensity = 0.05 + 0.5 * this.glow
+    this.sign.material.emissiveIntensity = 0.05 + 0.5 * this.glow
     this.pose()
     return true
   }

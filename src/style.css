@@ -44,7 +44,7 @@ html, body {
   pointer-events: none;
 }
 #restart:focus { outline: none; }
-/* around the opened flap with the words */
+/* around the opened flap with the sign */
 #restart:focus-visible::after {
   content: '';
   position: absolute;

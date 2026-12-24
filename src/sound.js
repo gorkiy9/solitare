@@ -1,4 +1,5 @@
-// The original card recordings, one per kind (see tools/build-sounds.mjs).
+// The v2 card sounds, one per kind, used exactly as supplied: lift-1 is card-lift-matched,
+// slide-1 is card-drop-quiet-rustle. (tools/build-sounds.mjs made the first version.)
 // With more takes, one is picked at random, never the same twice in a row.
 
 import { KINDS, RANGES, settings } from './sound-settings.js'

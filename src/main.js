@@ -8,7 +8,7 @@ import { stack } from './stacking.js'
 import { HOVER, OPEN, REST } from './corner.js'
 import { Scene } from './scene.js'
 import { FAN_DOWN, FAN_UP, GAP_X, ROW_GAP, cardWidth, measureStage } from './phone.js'
-import { courtName, drawFace } from './faces.js'
+import { BACK, courtName, drawFace } from './faces.js'
 import { loadSounds, play as sound, unlock } from './sound.js'
 
 // Distances between the cards, in card widths. Phones have their own, see phone.js.
@@ -93,6 +93,8 @@ function loosen(card) {
 // ---------- sound: one voice per hand movement, not per card ----------
 Card.onMove = (card) => {
   if (card.pack[0] !== card) return
+  // a card opening where it lies is silent: no hand moved it
+  if (card.home.faceUp && !card.from.faceUp && card.home.pile === card.from.pile) return
   sound('slide', { pan: card.v.x / 5, gain: Math.hypot(card.t.x - card.v.x, card.t.z - card.v.z) < 0.05 ? 0.5 : 0.8 })
 }
 
@@ -345,7 +347,6 @@ canvasEl.addEventListener('pointerdown', (e) => {
     scene.corner.grab(hit.x, hit.z)
     setHover(null)
     canvasEl.style.cursor = 'grabbing'
-    sound('lift', { pan: 0.8 })
     return
   }
   if (!card) return
@@ -423,7 +424,7 @@ function letGoOfCorner(e, cancelled) {
   if (e.pointerId !== pressing) return
   pressing = null
   canvasEl.style.cursor = ''
-  // pulled far enough to read the words; bringing it back before letting go cancels
+  // pulled far enough to see the sign; bringing it back before letting go cancels
   const enough = !cancelled && pulled && scene.corner.target >= OPEN
   if (enough) askToRestart()
   scene.corner.letGo(cornerRest())
@@ -518,7 +519,7 @@ canvasEl.addEventListener('contextmenu', (e) => e.preventDefault())
 // ---------- restart button ----------
 // Mouse and touch pull the corner of the cloth itself, so a card held over it wins.
 // The DOM button gives it its size, the keyboard and screen readers: keyboard
-// focus opens the corner to show the words, Enter asks to restart.
+// focus opens the corner to show the sign, Enter asks to restart.
 restartEl.addEventListener('click', () => askToRestart(true))
 for (const type of ['focus', 'blur'])
   restartEl.addEventListener(type, () => { if (pressing === null) scene.corner.target = cornerRest() })
@@ -553,7 +554,7 @@ confirmEl.addEventListener('click', (e) => {
 dimEl.addEventListener('click', stopAsking)
 window.addEventListener('keydown', (e) => { if (e.key === 'Escape') stopAsking() })
 
-/** The corner stays open, words in view, while the question is on the table. */
+/** The corner stays open, sign in view, while the question is on the table. */
 function cornerRest() {
   return confirmEl.open || restartEl.matches(':focus-visible') ? OPEN : REST
 }
@@ -697,12 +698,12 @@ async function phoneDeck() {
   // a little finer than the screen, so a card lying askew stays crisp
   const width = Math.round(cardWidth(stage.width) * Math.min(devicePixelRatio, 3) * 1.25)
   const ids = Array.from({ length: 52 }, (_, id) => id)
-  const [paper, ...arts] = await Promise.all(['back', ...ids.map(courtName)].map((n) => n && load(n)))
+  const sheet = await load('phone') // index.html asks for it early, while the script is still on its way
   const back = Object.assign(document.createElement('canvas'), { width, height: Math.round(width * H) })
   const g = back.getContext('2d')
   g.imageSmoothingQuality = 'high'
-  g.drawImage(paper, 0, 0, back.width, back.height)
-  return { back: scene.phoneTexture(back), faces: ids.map((id) => scene.phoneTexture(drawFace(id, width, arts[id]))) }
+  g.drawImage(sheet, BACK.x, BACK.y, BACK.w, BACK.h, 0, 0, back.width, back.height)
+  return { back: scene.phoneTexture(back), faces: ids.map((id) => scene.phoneTexture(drawFace(id, width, sheet))) }
 }
 
 /** Put the right faces on the cards, also after the phone is turned. */
@@ -715,12 +716,13 @@ async function dress() {
 }
 
 async function start() {
-  // the game is fine without sound, so a failure here only gets logged
-  loadSounds(`${import.meta.env.BASE_URL}sounds/`).catch(console.warn)
   resize()
   scene.render()
   const { phone } = stage
   const { back, faces } = await deckFor(phone)
+  // Only now, so the sounds do not hold up the cards. The game is fine without
+  // them, so a failure here only gets logged.
+  loadSounds(`${import.meta.env.BASE_URL}sounds/`).catch(console.warn)
   cards = faces.map((f, id) => new Card(id, f, back, phone))
   if (phone !== stage.phone) dress().catch(console.error) // turned while loading
   for (const c of cards) c.mesh.traverse((part) => {
