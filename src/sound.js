@@ -2,9 +2,12 @@
 // slide-1 is card-drop-quiet-rustle. (tools/build-sounds.mjs made the first version.)
 // With more takes, one is picked at random, never the same twice in a row.
 
+import { fanfare } from './fanfare.js'
 import { KINDS, RANGES, settings } from './sound-settings.js'
 
 const TAKES = 1
+// how loud the cards are; after the compressor, so it cannot make up for it
+const CARDS = 0.7
 export const FILES = Object.fromEntries(
   KINDS.map((kind) => [kind, Array.from({ length: TAKES }, (_, i) => `${kind}-${i + 1}.wav`)]),
 )
@@ -12,6 +15,7 @@ export const FILES = Object.fromEntries(
 let ctx = null
 let out = null
 let master = null
+let hush = null // stops the fanfare
 const bank = {}
 const lastAt = {}
 const lastTake = {}
@@ -40,7 +44,9 @@ export function unlock() {
     out.threshold.value = -14
     out.ratio.value = 5
     master = ctx.createGain()
-    out.connect(master).connect(ctx.destination)
+    const cards = ctx.createGain()
+    cards.gain.value = CARDS
+    out.connect(cards).connect(master).connect(ctx.destination)
   }
   master.gain.value = settings.master
   if (ctx.state !== 'running') ctx.resume().catch(() => {})
@@ -50,6 +56,17 @@ export function unlock() {
 export function pickTake(previous, count = TAKES, random = Math.random) {
   if (previous === undefined || count < 2) return Math.floor(random() * count)
   return (previous + 1 + Math.floor(random() * (count - 1))) % count
+}
+
+export function playFanfare() {
+  if (!ctx || document.hidden) return
+  stopFanfare()
+  hush = fanfare(ctx, master)
+}
+
+export function stopFanfare() {
+  hush?.()
+  hush = null
 }
 
 export function play(kind, { gain = 1, pan = 0, take } = {}) {

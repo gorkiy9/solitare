@@ -9,7 +9,9 @@ import { HOVER, OPEN, REST } from './corner.js'
 import { Scene } from './scene.js'
 import { FAN_DOWN, FAN_UP, fanOut, measureStage, TOP } from './phone.js'
 import { BACK, courtName, drawFace } from './faces.js'
-import { loadSounds, play as sound, unlock } from './sound.js'
+import { loadSounds, play as sound, playFanfare, stopFanfare, unlock } from './sound.js'
+import { ACCENTS } from './fanfare.js'
+import { Confetti } from './confetti.js'
 
 // Distances between the cards, in card widths. Phones have their own, see phone.js.
 const DESKTOP = { stepX: 1.13, columnsZ: H + 0.24, fanUp: 0.36, fanDown: 0.16 }
@@ -30,6 +32,7 @@ const colX = (i) => (i - 3) * space.stepX
 
 let stage = measureStage()
 const scene = new Scene(canvasEl)
+const confetti = new Confetti(document.getElementById('confetti'))
 const game = new Game(shuffledDeck())
 const resumed = loadGame(game) // a reload continues the same game
 if (!resumed) saveGame(game)
@@ -143,7 +146,8 @@ function restart() {
   timers = []
   closed.clear()
   gathering = true
-  messageEl.classList.remove('shown')
+  messageEl.textContent = ''
+  stopFanfare()
   game.deal(shuffledDeck())
   saveGame(game)
   breakBlocks()
@@ -261,23 +265,38 @@ function play(id, target, flex) {
     wait: (c) => (c === result.revealed ? 0.1 : result.hidden !== null && result.moved.includes(c) ? 0.3 : 0),
   })
   if (game.won) celebrate()
-  else messageEl.classList.remove('shown')
+  else if (game.solved && !gathering) finish()
   return true
 }
 
-function announceWin() {
-  messageEl.textContent = 'Пасьянс сошёлся'
-  messageEl.classList.add('shown')
-}
-
-/** The finished piles burst across the whole table, then a new game is dealt from them. */
-function celebrate() {
-  announceWin()
+/** The rest is only sorting, so the cards go to the foundations by themselves, faster and faster. */
+function finish() {
   gathering = true // the table is out of the player's hands; only the restart corner still works
   setHover(null)
-  if (reduced.matches) return after(2.2, restart)
-  after(READ_TIME, () => {
-    messageEl.classList.remove('shown')
+  let pause = 0.16
+  const next = () => {
+    if (confirmEl.open) return after(0.2, next) // the player is being asked about a restart
+    const { id, target } = game.nextHome()
+    play(id, target)
+    if (game.won) return
+    after(pause, next)
+    pause = Math.max(0.075, pause * 0.95)
+  }
+  after(0.4, next) // the player's own card lands first
+}
+
+/** Fanfare and confetti, then the finished piles burst across the whole table, then a new game is dealt from them. */
+function celebrate() {
+  messageEl.textContent = 'Пасьянс сошёлся' // not shown, only for screen readers
+  playFanfare()
+  gathering = true // the table is out of the player's hands; only the restart corner still works
+  setHover(null)
+  if (reduced.matches) {
+    confetti.scatter()
+    return after(3.2, restart)
+  }
+  for (const accent of ACCENTS) after(accent, () => confetti.burst())
+  after(CHEER_TIME, () => {
     const places = strewn()
     // kings first, one from each pile in turn; hesitant at first, then faster and faster
     const order = game.foundations[0].flatMap((_, i) => game.foundations.map((f) => f[12 - i]))
@@ -289,7 +308,7 @@ function celebrate() {
     after(THROW_TIME + 1.5, restart)
   })
 }
-const READ_TIME = 1.8
+const CHEER_TIME = 1.8
 const THROW_TIME = 1.5
 
 /** 52 places spread evenly but untidily over everything visible, clear of the folded corner. */
@@ -648,6 +667,7 @@ function update(dt) {
     timers = timers.filter((t) => t.at > clock)
     due.forEach((t) => t.run())
   }
+  confetti.step(dt)
   if (scene.corner.step(dt, reduced.matches)) dirty = true
   const active = cards.filter((c) => c.awake)
   if (!active.length && !dirty) return false
@@ -751,6 +771,7 @@ async function start() {
   }
   if (!resumed) after(0.25, dealOut)
   else if (game.won) celebrate()
+  else if (game.solved) finish()
   requestAnimationFrame((t) => { previous = t; frame(t) })
 }
 

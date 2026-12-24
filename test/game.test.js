@@ -80,3 +80,28 @@ test('random play never loses a card, and some games are won', () => {
   }
   assert.ok(wins > 0)
 })
+
+test('an open table sorts itself out to a win, and only an open one', () => {
+  const game = new Game()
+  assert.equal(game.solved, false)
+  // four full runs of alternating colours: K♠ Q♥ J♠ …, K♥ Q♠ J♥ …, and the same in ♣ ♦
+  const run = (a, b) => Array.from({ length: 13 }, (_, i) => (i % 2 ? b : a) * 13 + 12 - i)
+  Object.assign(game, {
+    stock: [], waste: [], foundations: [[], [], [], []],
+    tableau: [run(0, 1), run(1, 0), run(2, 3), run(3, 2), [], [], []],
+    faceUp: new Set(Array.from({ length: 52 }, (_, id) => id)),
+  })
+  assert.equal(game.solved, true)
+  game.faceUp.delete(12)
+  assert.equal(game.solved, false)
+  game.faceUp.add(12)
+  game.waste.push(game.tableau[0].pop())
+  assert.equal(game.solved, false)
+  game.tableau[0].push(game.waste.pop())
+  for (let i = 0; i < 52; i++) {
+    const { id, target } = game.nextHome()
+    assert.ok(game.move(id, target))
+  }
+  assert.equal(game.won, true)
+  assert.equal(game.nextHome(), null)
+})

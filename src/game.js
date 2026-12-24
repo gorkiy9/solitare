@@ -126,6 +126,21 @@ export class Game {
     return [...this.foundations, ...columns].find((t) => this.fits(id, t)) ?? null
   }
 
+  /** Nothing is left to find out: every card lies open in the columns or on the foundations. */
+  get solved() {
+    return !this.stock.length && !this.waste.length && this.tableau.flat().every((id) => this.faceUp.has(id))
+  }
+
+  /** The lowest card that can go to a foundation, so all four grow evenly; null if there is none. */
+  nextHome() {
+    const ends = this.tableau.filter((t) => t.length).map(last).sort((a, b) => rankOf(a) - rankOf(b))
+    for (const id of ends) {
+      const target = this.foundations.find((f) => this.fits(id, f))
+      if (target) return { id, target }
+    }
+    return null
+  }
+
   get won() {
     return this.foundations.every((f) => f.length === 13)
   }
