@@ -20,6 +20,7 @@ const ROWS = 72, COLS = 28
 const RINGS = 20, SOFT = 0.56 // the shadow around the flap: steps and width of its fade
 const WOOD = { w: 3, h: 1.5, px: 600 }
 const TABLE = { w: 4, up: 2.1, down: 1.3, px: 400 } // the wood on a phone, measured from the corner
+const BOARDS = 2 // the wood is laid this many times, mirrored, to reach across a tablet
 const PRINT = { w: 1.5, h: 0.75, px: 800 } // measured from the tip of the cloth
 
 /** How far the cloth is bent over at a given fold. */
@@ -368,12 +369,15 @@ export class Corner {
 
   /** The table under the hem: one sheet of wood behind the corner and below the cloth. */
   makeTable() {
-    const { w, up, down, px } = TABLE, h = up + down
-    const print = texture(w * px, h * px, (g, cw, ch) => {
+    const { up, down, px } = TABLE, h = up + down, w = TABLE.w * BOARDS
+    const print = texture(TABLE.w * px, h * px, (g, cw, ch) => {
       g.scale(px / WOOD.px, px / WOOD.px)
       drawWood(g, (cw * WOOD.px) / px, (ch * WOOD.px) / px, 0)
     })
     print.anisotropy = this.anisotropy
+    print.wrapS = THREE.MirroredRepeatWrapping
+    print.repeat.x = BOARDS
+    print.offset.x = 1 - (BOARDS % 2) // the piece at the corner is the unmirrored one
     const board = new THREE.Mesh(
       new THREE.PlaneGeometry(w, h).rotateX(-Math.PI / 2).translate(-w / 2, -0.012, down - h / 2), woodMaterial(print))
     board.receiveShadow = true
@@ -384,7 +388,7 @@ export class Corner {
       g.fillStyle = ramp
       g.fillRect(0, 0, cw, ch)
       g.globalCompositeOperation = 'destination-in'
-      const end = g.createLinearGradient(cw * 0.93, 0, cw, 0)
+      const end = g.createLinearGradient(cw * (1 - 0.28 / w), 0, cw, 0)
       for (const [t, a] of [[0, 1], [0.25, 0.85], [0.5, 0.5], [0.75, 0.15], [1, 0]]) end.addColorStop(t, `rgba(0,0,0,${a})`)
       g.fillStyle = end
       g.fillRect(0, 0, cw, ch)

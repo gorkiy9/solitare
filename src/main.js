@@ -7,14 +7,14 @@ import { breakBlock, breakBlocks, moveBlocks, sendBlock, sendRibbon } from './bl
 import { stack } from './stacking.js'
 import { HOVER, OPEN, REST } from './corner.js'
 import { Scene } from './scene.js'
-import { FAN_DOWN, FAN_UP, GAP_X, ROW_GAP, cardWidth, measureStage } from './phone.js'
+import { FAN_DOWN, FAN_UP, fanOut, measureStage, TOP } from './phone.js'
 import { BACK, courtName, drawFace } from './faces.js'
 import { loadSounds, play as sound, unlock } from './sound.js'
 
 // Distances between the cards, in card widths. Phones have their own, see phone.js.
 const DESKTOP = { stepX: 1.13, columnsZ: H + 0.24, fanUp: 0.36, fanDown: 0.16 }
-const phoneSpacing = (width) =>
-  ({ stepX: 1 + GAP_X / cardWidth(width), columnsZ: H + ROW_GAP, fanUp: FAN_UP, fanDown: FAN_DOWN })
+const phoneSpacing = ({ unit, gap, rowGap }) =>
+  ({ stepX: 1 + gap / unit, columnsZ: H + rowGap / unit, fanUp: FAN_UP, fanDown: FAN_DOWN })
 let space = DESKTOP
 const TOP_Z = 0
 const HOLD = 0.62
@@ -54,14 +54,13 @@ function layout() {
   game.foundations.forEach((f, k) =>
     f.forEach((id, i) => (homes[id] = { pile: 'f' + k, x: colX(3 + k), z: TOP_Z, layer: i })))
   game.tableau.forEach((t, k) => {
-    const gaps = t.map((id, i) => (i === 0 ? 0 : game.faceUp.has(t[i - 1]) ? space.fanUp : space.fanDown))
     // columns above the folded corner stop short of it
     const floor = scene.corner.floor(colX(k) + W / 2 + 0.06)
-    const room = Math.min(maxFan, Math.max(1.8, floor - 0.1 - H / 2 - space.columnsZ))
-    const squeeze = Math.min(1, room / (gaps.reduce((a, b) => a + b, 0) || 1))
+    const room = Math.min(maxFan, Math.max(stage.phone ? 0.3 : 1.8, floor - 0.1 - H / 2 - space.columnsZ))
+    const gaps = fanOut(t.map((id) => game.faceUp.has(id)), space.fanUp, space.fanDown, room)
     let z = space.columnsZ
     t.forEach((id, i) => {
-      z += gaps[i] * squeeze
+      z += gaps[i]
       homes[id] = { pile: 't' + k, x: colX(k), z, layer: i }
     })
   })
@@ -572,7 +571,7 @@ function onTable(px, py) {
 function placeButton() {
   const corner = onTable(stage.width, stage.bottom)
   scene.corner.place(corner.x, corner.z, corner.x - onTable(stage.width - restartEl.offsetWidth, stage.bottom).x, scene.camera.position)
-  scene.corner.setHem(stage.phone)
+  scene.corner.setHem(!!stage.hem)
 }
 
 function resize() {
@@ -580,18 +579,20 @@ function resize() {
   stage = measureStage()
   document.documentElement.classList.toggle('phone', stage.phone)
   document.documentElement.style.setProperty('--stage', `${stage.height}px`)
+  document.documentElement.style.setProperty('--middle', `${stage.above + innerHeight / 2}px`) // of what is in view
   // older Safari and Android colour the status bar themselves; it should continue the cloth
   themeEl.content = stage.phone ? '#065e32' : '#0b4a2c'
   pin()
-  space = stage.phone ? phoneSpacing(stage.width) : DESKTOP
+  space = stage.phone ? phoneSpacing(stage) : DESKTOP
   scene.arrange(colX, space.columnsZ)
   scene.resize(stage.width, stage.height, stage.phone ? sharpest : 2)
   if (stage.phone) {
     scene.fitPhone(stage)
-    maxFan = Infinity // only the hem and the corner limit a column
+    // the corner limits a column too, see layout()
+    maxFan = (stage.cardsEnd - stage.top - TOP) / stage.unit - H - space.columnsZ
   } else fitDesktop()
   placeButton()
-  if (cards.length && stage.phone !== wasPhone) dress().catch(console.error)
+  if (cards.length && (stage.phone !== wasPhone || tooCoarse())) dress().catch(console.error)
   if (cards.length && !timers.length) sync()
   dirty = true
 }
@@ -613,6 +614,11 @@ function fitDesktop() {
 }
 history.scrollRestoration = 'manual'
 addEventListener('resize', resize)
+// Opened on its side, Safari first gives the page a narrower window and then widens it
+// without a resize event; the canvas grows with it and would stretch the picture.
+new ResizeObserver(() => {
+  if (Math.abs(canvasEl.clientWidth - stage.width) >= 1) resize()
+}).observe(canvasEl)
 addEventListener('scroll', pin)
 addEventListener('pageshow', pin)
 
@@ -683,6 +689,10 @@ async function load(name) {
 
 // the two looks of the deck; only the one in use is loaded
 const decks = {}
+const shownWidth = () => stage.unit * Math.min(devicePixelRatio, 3)
+let drawnWidth = 0 // of the phone faces, in device pixels
+/** The phone faces were drawn for smaller cards: the screen was turned or the window widened. */
+const tooCoarse = () => stage.phone && shownWidth() > drawnWidth + 1
 const deckFor = (phone) => (decks[phone] ??= (phone ? phoneDeck() : desktopDeck()).catch((err) => {
   delete decks[phone]
   throw err
@@ -696,7 +706,7 @@ async function desktopDeck() {
 
 async function phoneDeck() {
   // a little finer than the screen, so a card lying askew stays crisp
-  const width = Math.round(cardWidth(stage.width) * Math.min(devicePixelRatio, 3) * 1.25)
+  const width = drawnWidth = Math.round(shownWidth() * 1.25)
   const ids = Array.from({ length: 52 }, (_, id) => id)
   const sheet = await load('phone') // index.html asks for it early, while the script is still on its way
   const back = Object.assign(document.createElement('canvas'), { width, height: Math.round(width * H) })
@@ -709,6 +719,7 @@ async function phoneDeck() {
 /** Put the right faces on the cards, also after the phone is turned. */
 async function dress() {
   const { phone } = stage
+  if (tooCoarse()) delete decks[phone]
   const { back, faces } = await deckFor(phone)
   if (phone !== stage.phone) return
   for (const c of cards) c.dress(faces[c.id], back, phone)

@@ -28,6 +28,8 @@ html, body {
 .phone, .phone body { height: var(--stage); overflow: visible; background: #065e32; }
 .phone #table { position: absolute; inset: 0 0 auto; height: var(--stage); }
 .phone #restart { bottom: calc(24px + env(safe-area-inset-bottom, 0px)); }
+/* on its side the cloth runs to the edge of the screen */
+@media (orientation: landscape) { .phone #restart { bottom: 0; } }
 
 /* The button is the raised corner of the cloth, drawn in 3D (src/corner.js).
    This gives it its size and the keyboard focus ring; the canvas takes the
@@ -109,7 +111,7 @@ html, body {
 }
 #confirm[open] { opacity: 1; transform: none; transition-duration: 250ms; }
 @starting-style { #confirm[open] { opacity: 0; transform: scale(0.96); } }
-.phone #confirm { position: absolute; inset: calc(var(--stage) / 2) 0 auto; translate: 0 -50%; }
+.phone #confirm { position: absolute; inset: var(--middle) 0 auto; translate: 0 -50%; }
 /* the keyboard gets it at once */
 .instant #confirm, .instant #dim { transition: none; }
 

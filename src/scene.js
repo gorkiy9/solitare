@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { W, H, RADIUS } from './card.js'
 import { Corner } from './corner.js'
-import { TOP, cardWidth } from './phone.js'
+import { TOP } from './phone.js'
 
 const CREAM = '#efe6c4'
 
@@ -216,9 +216,9 @@ export class Scene {
     return hi
   }
 
-  /** On a phone the width decides everything: the cards fill it and hang from the top. */
-  fitPhone({ width, height, top }) {
-    const { camera } = this, unit = cardWidth(width) // pixels per card width
+  /** On a phone the cards are `unit` pixels wide and hang from the top. */
+  fitPhone({ width, height, top, unit }) {
+    const { camera } = this
     camera.aspect = width / height
     camera.updateProjectionMatrix()
     const far = height / (2 * unit * Math.tan((camera.fov * Math.PI) / 360))
@@ -227,7 +227,7 @@ export class Scene {
     camera.lookAt(0, 0, z)
     camera.updateMatrixWorld()
     this.key.target.position.z = z * 0.8
-    this.key.angle = 0.62 + (1 - camera.aspect) * 0.35
+    this.key.angle = 0.62 + Math.max(0, 1 - camera.aspect) * 0.35
     this.key.shadow.blurSamples = 11 // looks the same as 25 at this size
   }
 
